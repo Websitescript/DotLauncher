@@ -1,0 +1,12 @@
+<resources>
+    <string-array name="theme_names"><item>Nothing Red</item><item>Pure White</item><item>Pure Black</item></string-array>
+    <string-array name="theme_vals"><item>red</item><item>white</item><item>black</item></string-array>
+    <string-array name="mode_names"><item>Follow system</item><item>Light</item><item>Dark</item></string-array>
+    <string-array name="mode_vals"><item>system</item><item>light</item><item>dark</item></string-array>
+    <string-array name="icon_names"><item>Monochrome (Nothing style)</item><item>Original colours</item></string-array>
+    <string-array name="icon_vals"><item>mono</item><item>original</item></string-array>
+    <string-array name="search_names"><item>Bottom (below dock)</item><item>Above dock (all pages)</item><item>Hidden</item></string-array>
+    <string-array name="search_vals"><item>bottom</item><item>above</item><item>hidden</item></string-array>
+    <string-array name="cols_vals"><item>4</item><item>5</item></string-array>
+    <string-array name="rows_vals"><item>5</item><item>6</item><item>7</item></string-array>
+</resources>
