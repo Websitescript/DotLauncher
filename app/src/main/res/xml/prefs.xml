@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:title="Look" app:iconSpaceReserved="false">
+        <ListPreference android:key="theme" android:title="Theme" android:entries="@array/theme_names" android:entryValues="@array/theme_vals" android:defaultValue="red" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="mode" android:title="Light / dark (Nothing Red theme)" android:entries="@array/mode_names" android:entryValues="@array/mode_vals" android:defaultValue="system" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="icon_style" android:title="Icon style" android:entries="@array/icon_names" android:entryValues="@array/icon_vals" android:defaultValue="mono" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="icon_plate" android:title="Round icon plates" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SeekBarPreference android:key="icon_size" android:title="Icon size" android:defaultValue="100" app:min="60" android:max="130" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="labels" android:title="Show app names" android:defaultValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Home screen" app:iconSpaceReserved="false">
+        <ListPreference android:key="cols" android:title="Columns" android:entries="@array/cols_vals" android:entryValues="@array/cols_vals" android:defaultValue="4" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="rows" android:title="Rows" android:entries="@array/rows_vals" android:entryValues="@array/rows_vals" android:defaultValue="6" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="search_pos" android:title="Search bar" android:entries="@array/search_names" android:entryValues="@array/search_vals" android:defaultValue="bottom" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="drawer_enabled" android:title="App drawer" android:summary="Off = every app lives on the home screen; search still works" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="swipe_down" android:title="Swipe down for notifications" android:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat android:key="lock" android:title="Lock layout" android:defaultValue="false" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Backup" app:iconSpaceReserved="false">
+        <Preference android:key="backup" android:title="Back up home layout" android:summary="Saves layout and settings to a file" app:iconSpaceReserved="false" />
+        <Preference android:key="restore" android:title="Restore home layout" android:summary="Load a backup file" app:iconSpaceReserved="false" />
+        <Preference android:key="reset" android:title="Reset home layout" app:iconSpaceReserved="false" />
+        <Preference android:key="default" android:title="Set as default launcher" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>
