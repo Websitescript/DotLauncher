@@ -6,6 +6,7 @@
         <ListPreference android:key="icon_style" android:title="Icon style" android:entries="@array/icon_names" android:entryValues="@array/icon_vals" android:defaultValue="mono" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="icon_plate" android:title="Round icon plates" android:defaultValue="true" app:iconSpaceReserved="false" />
         <SeekBarPreference android:key="icon_size" android:title="Icon size" android:defaultValue="100" app:min="60" android:max="130" app:showSeekBarValue="true" app:iconSpaceReserved="false" />
+        <ListPreference android:key="transition" android:title="Page effect" android:entries="@array/trans_names" android:entryValues="@array/trans_vals" android:defaultValue="depth" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat android:key="labels" android:title="Show app names" android:defaultValue="true" app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="Home screen" app:iconSpaceReserved="false">

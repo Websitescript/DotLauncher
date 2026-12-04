@@ -126,7 +126,7 @@ object Store {
         }
         items.add(Item("builtin", 0, 0, 0, 2, 2, kind = "clock_analog"))
         items.add(Item("builtin", 0, 2, 0, 2, 1, kind = "battery"))
-        items.add(Item("builtin", 0, 2, 1, 2, 1, kind = "torch"))
+        items.add(Item("builtin", 0, 2, 1, 2, 1, kind = "date"))
         if (!P.bool(c, "drawer_enabled", true)) sync(c, cols, rows, true) else save()
     }
 

@@ -9,4 +9,6 @@
     <string-array name="search_vals"><item>bottom</item><item>above</item><item>hidden</item></string-array>
     <string-array name="cols_vals"><item>4</item><item>5</item></string-array>
     <string-array name="rows_vals"><item>5</item><item>6</item><item>7</item></string-array>
+    <string-array name="trans_names"><item>Slide</item><item>Depth</item><item>Cube</item><item>Fade</item></string-array>
+    <string-array name="trans_vals"><item>slide</item><item>depth</item><item>cube</item><item>fade</item></string-array>
 </resources>

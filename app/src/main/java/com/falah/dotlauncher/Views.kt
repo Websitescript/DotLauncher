@@ -1,5 +1,6 @@
 package com.falah.dotlauncher
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -8,6 +9,9 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Environment
+import android.os.StatFs
+import android.view.animation.OvershootInterpolator
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -28,6 +32,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.ceil
 
 // ---------- grid + item frame ----------
 
@@ -40,25 +45,38 @@ class ItemFrame(c: Context) : FrameLayout(c) {
     private val slop = ViewConfiguration.get(c).scaledTouchSlop
     private val r = Runnable { fired = true; onLong?.invoke() }
 
+    private fun press(down: Boolean) {
+        val v = getChildAt(0) ?: return
+        if (down) v.animate().scaleX(.92f).scaleY(.92f).setDuration(100).start()
+        else v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2.4f)).start()
+    }
+
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { sx = e.x; sy = e.y; fired = false; h.postDelayed(r, ViewConfiguration.getLongPressTimeout().toLong()) }
+            MotionEvent.ACTION_DOWN -> { sx = e.x; sy = e.y; fired = false; press(true); h.postDelayed(r, ViewConfiguration.getLongPressTimeout().toLong()) }
             MotionEvent.ACTION_MOVE -> if (abs(e.x - sx) > slop || abs(e.y - sy) > slop) h.removeCallbacks(r)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> h.removeCallbacks(r)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { h.removeCallbacks(r); press(false) }
         }
         return fired
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) h.removeCallbacks(r)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { h.removeCallbacks(r); press(false) }
         return super.onTouchEvent(e) || fired
     }
 }
 
-class GridPage(c: Context, var page: Int, val cols: Int, val rows: Int, val build: (Item) -> View, val onEmptyLong: () -> Unit) : ViewGroup(c) {
-    init { setOnLongClickListener { onEmptyLong(); true } }
+class GridPage(c: Context, var page: Int, val cols: Int, val rows: Int, val build: (Item) -> View, val onEmptyLong: () -> Unit, val onEmptyClick: () -> Unit) : ViewGroup(c) {
+    private val prev = HashMap<String, Rect>()
+    private var lastPage = Int.MIN_VALUE
+
+    init {
+        setOnLongClickListener { onEmptyLong(); true }
+        setOnClickListener { onEmptyClick() }
+    }
 
     fun bind() {
+        if (page != lastPage) { prev.clear(); lastPage = page }
         removeAllViews()
         Store.items.filter { it.page == page }.toList().forEach { addView(build(it)) }
     }
@@ -74,22 +92,49 @@ class GridPage(c: Context, var page: Int, val cols: Int, val rows: Int, val buil
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        if (r - l == 0 || b - t == 0) return
         val cw = (r - l) / cols; val ch = (b - t) / rows
+        var idx = 0
+        val present = HashSet<String>()
         for (i in 0 until childCount) {
             val v = getChildAt(i); val item = v.tag as Item
-            v.layout(item.x * cw, item.y * ch, (item.x + item.w) * cw, (item.y + item.h) * ch)
+            val nl = item.x * cw; val nt = item.y * ch; val nr = (item.x + item.w) * cw; val nb = (item.y + item.h) * ch
+            v.layout(nl, nt, nr, nb)
+            present.add(item.id)
+            val old = prev[item.id]
+            if (old == null) {
+                if (Anim.entry || item.id in Anim.fresh) pop(v, idx++)
+            } else if (old.left != nl || old.top != nt || old.width() != nr - nl || old.height() != nb - nt) {
+                morph(v, old, nl, nt, nr, nb)
+            }
+            prev[item.id] = Rect(nl, nt, nr, nb)
         }
+        prev.keys.retainAll(present)
+    }
+
+    private fun pop(v: View, i: Int) {
+        v.scaleX = .5f; v.scaleY = .5f; v.alpha = 0f
+        v.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(i * 28L).setDuration(420).setInterpolator(OvershootInterpolator(1.4f)).start()
+    }
+
+    private fun morph(v: View, old: Rect, nl: Int, nt: Int, nr: Int, nb: Int) {
+        if (old.width() <= 0 || old.height() <= 0) return
+        v.pivotX = 0f; v.pivotY = 0f
+        v.translationX = (old.left - nl).toFloat(); v.translationY = (old.top - nt).toFloat()
+        v.scaleX = old.width().toFloat() / (nr - nl); v.scaleY = old.height().toFloat() / (nb - nt)
+        v.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(340).setInterpolator(OvershootInterpolator(0.9f)).start()
     }
 }
 
 // ---------- app + folder tiles ----------
 
-class AppTile(c: Context, var comp: String, val pal: Pal, val scale: Float = 1f, val showLabel: Boolean = true) : View(c) {
+class AppTile(c: Context, var comp: String, val pal: Pal, val scale: Float = 1f, val showLabel: Boolean = true, val big: Boolean = false) : View(c) {
     private var bmp: Bitmap? = null
     private var label = Apps.label(c, comp)
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    init { tp.textAlign = Paint.Align.CENTER; tp.color = pal.fg }
+    init { tp.textAlign = Paint.Align.CENTER; tp.color = pal.fg; bg.color = pal.tile }
 
     fun set(newComp: String) { comp = newComp; label = Apps.label(context, comp); bmp = null; invalidate() }
 
@@ -100,10 +145,20 @@ class AppTile(c: Context, var comp: String, val pal: Pal, val scale: Float = 1f,
         if (w == 0 || h == 0) return
         tp.textSize = 12f * resources.displayMetrics.density
         val labelH = if (showLabel) tp.textSize * 1.7f else 0f
-        val ico = min(min(w * 0.82f, (h - labelH) * 0.92f) * scale, w.toFloat()).toInt().coerceAtLeast(16)
+        val ico: Int
+        val top: Float
+        if (big) {
+            val pad = 4.dp.toFloat()
+            val rad = min(w, h) * 0.2f
+            cv.drawRoundRect(pad, pad, w - pad, h - pad, rad, rad, bg)
+            ico = (min(w * 0.5f, (h - labelH) * 0.62f) * scale).toInt().coerceAtLeast(16)
+            top = max(pad, (h - labelH - ico) / 2f)
+        } else {
+            ico = min(min(w * 0.82f, (h - labelH) * 0.92f) * scale, w.toFloat()).toInt().coerceAtLeast(16)
+            top = max(0f, (h - labelH - ico) / 2f)
+        }
         var b = bmp
         if (b == null || b.width != ico) { b = Icons.get(context, comp, ico, pal); bmp = b }
-        val top = max(0f, (h - labelH - ico) / 2f)
         cv.drawBitmap(b, (w - ico) / 2f, top, null)
         if (showLabel) {
             val t = TextUtils.ellipsize(label, tp, w - 8f, TextUtils.TruncateAt.END).toString()
@@ -149,7 +204,7 @@ class FolderTile(c: Context, val item: Item, val pal: Pal, val onLaunch: (String
                 val s = (cell * 0.85f).toInt().coerceAtLeast(8)
                 val x = w / 2 - d / 2 + m + (i % 2) * cell + (cell - s) / 2
                 val y = top + m + (i / 2) * cell + (cell - s) / 2
-                cv.drawBitmap(Icons.get(context, k, s, PalHolder.small(pal)), x, y, null)
+                cv.drawBitmap(Icons.get(context, k, s, pal), x, y, null)
             }
             if (labelH > 0) {
                 val t = TextUtils.ellipsize(item.label ?: "Folder", tp, w - 8f, TextUtils.TruncateAt.END).toString()
@@ -159,22 +214,27 @@ class FolderTile(c: Context, val item: Item, val pal: Pal, val onLaunch: (String
             val pad = 4.dp.toFloat()
             val rad = min(w, h) * 0.2f
             cv.drawRoundRect(pad, pad, w - pad, h - pad, rad, rad, bg)
-            val cols = if (item.w >= 2 && item.h == 1) 4 else if (item.w == 1) 1 else 2
-            val rows = if (cols == 4) 1 else if (cols == 1) 4 else 2
-            val cw = (w - 2 * pad) / cols; val chh = (h - 2 * pad) / rows
-            val s = (min(cw, chh) * 0.78f).toInt().coerceAtLeast(8)
+            val inner = 8.dp.toFloat()
+            val bw = w - 2 * pad - 2 * inner; val bh = h - 2 * pad - 2 * inner
+            val n = item.kids.size.coerceIn(1, 12)
+            var best = 1; var bestS = 0f
+            for (c in 1..4) {
+                val r = ceil(n / c.toFloat()).toInt()
+                if (r > 4) continue
+                val sz = min(bw / c, bh / r)
+                if (sz > bestS + 0.5f) { bestS = sz; best = c }
+            }
+            val cols = best; val rows = ceil(n / best.toFloat()).toInt()
+            val cell = min(bw / cols, bh / rows)
+            val ox = pad + inner + (bw - cell * cols) / 2; val oy = pad + inner + (bh - cell * rows) / 2
+            val s = (cell * 0.8f).toInt().coerceAtLeast(8)
             item.kids.take(cols * rows).forEachIndexed { i, k ->
-                val x = pad + (i % cols) * cw; val y = pad + (i / cols) * chh
-                cv.drawBitmap(Icons.get(context, k, s, pal), x + (cw - s) / 2, y + (chh - s) / 2, null)
-                rects.add(RectF(x, y, x + cw, y + chh) to k)
+                val x = ox + (i % cols) * cell; val y = oy + (i / cols) * cell
+                cv.drawBitmap(Icons.get(context, k, s, pal), x + (cell - s) / 2, y + (cell - s) / 2, null)
+                rects.add(RectF(x, y, x + cell, y + cell) to k)
             }
         }
     }
-}
-
-/** Mini icons inside a small folder should not draw their own plate on top of the folder plate. */
-object PalHolder {
-    fun small(p: Pal) = p
 }
 
 // ---------- dot-matrix text ----------
@@ -299,36 +359,6 @@ class BatteryTile(c: Context, pal: Pal) : WBase(c, pal) {
     }
 }
 
-class TorchTile(c: Context, pal: Pal) : WBase(c, pal, true) {
-    private val cm = c.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    private val camId: String? = try {
-        cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-    } catch (e: Exception) { null }
-    private var on = false
-    private val cb = object : CameraManager.TorchCallback() {
-        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { if (cameraId == camId) { on = enabled; invalidate() } }
-    }
-
-    init { setOnClickListener { try { camId?.let { cm.setTorchMode(it, !on) } } catch (e: Exception) { } } }
-
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); cm.registerTorchCallback(cb, null) }
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); cm.unregisterTorchCallback(cb) }
-    override fun fill() = if (on) pal.accent else pal.tile
-
-    override fun content(cv: Canvas, w: Float, h: Float) {
-        val f = if (on) onColor(pal.accent) else pal.fg
-        val s = min(w, h) * 0.34f
-        val wide = w >= h * 1.6f
-        val cx = if (wide) h * 0.5f else w / 2
-        val cy = if (wide) h / 2 else h * 0.4f
-        p.style = Paint.Style.FILL; p.color = f
-        cv.drawRect(cx - s * 0.28f, cy - s * 0.5f, cx + s * 0.28f, cy - s * 0.2f, p)
-        cv.drawRoundRect(cx - s * 0.16f, cy - s * 0.2f, cx + s * 0.16f, cy + s * 0.5f, s * 0.08f, s * 0.08f, p)
-        if (wide) text(cv, "Torch", h * 0.95f, h / 2 + min(h * 0.09f, 7.dp.toFloat()) * 1.4f, min(h * 0.22f, 15.dp.toFloat()), f, Paint.Align.LEFT)
-        else text(cv, "Torch", w / 2, h * 0.78f, min(h * 0.12f, 13.dp.toFloat()), f, Paint.Align.CENTER)
-    }
-}
-
 class RotateTile(c: Context, pal: Pal) : WBase(c, pal, true) {
     init {
         setOnClickListener {
@@ -357,12 +387,64 @@ class RotateTile(c: Context, pal: Pal) : WBase(c, pal, true) {
     }
 }
 
+class DateTile(c: Context, pal: Pal) : WBase(c, pal) {
+    override fun content(cv: Canvas, w: Float, h: Float) {
+        val now = Date(); val m = 16.dp.toFloat()
+        val day = SimpleDateFormat("d", Locale.getDefault()).format(now)
+        val wk = SimpleDateFormat("EEEE", Locale.getDefault()).format(now).uppercase()
+        val mon = SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(now).uppercase()
+        p.color = pal.fg
+        if (w >= h * 1.5f) {
+            Dot.fit(cv, day, RectF(m, h * 0.18f, w * 0.42f, h * 0.82f), p, true)
+            text(cv, wk, w * 0.48f, h * 0.48f, min(h * 0.14f, 15.dp.toFloat()), pal.fg, Paint.Align.LEFT)
+            text(cv, mon, w * 0.48f, h * 0.68f, min(h * 0.12f, 13.dp.toFloat()), pal.sub, Paint.Align.LEFT)
+        } else {
+            Dot.fit(cv, day, RectF(m, h * 0.14f, w - m, h * 0.58f), p)
+            text(cv, wk, w / 2, h * 0.76f, min(h * 0.1f, 14.dp.toFloat()), pal.fg, Paint.Align.CENTER)
+            text(cv, mon, w / 2, h * 0.9f, min(h * 0.08f, 12.dp.toFloat()), pal.sub, Paint.Align.CENTER)
+        }
+        postInvalidateDelayed(60000)
+    }
+}
+
+class StatTile(c: Context, pal: Pal, val kind: String) : WBase(c, pal) {
+    override fun content(cv: Canvas, w: Float, h: Float) {
+        val total: Long
+        val used: Long
+        val title: String
+        if (kind == "storage") {
+            val s = StatFs(Environment.getDataDirectory().path)
+            total = s.totalBytes; used = total - s.availableBytes; title = "STORAGE"
+        } else {
+            val mi = ActivityManager.MemoryInfo()
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+            total = mi.totalMem; used = total - mi.availMem; title = "MEMORY"
+        }
+        val pct = (used * 100 / max(1L, total)).toInt()
+        val m = 16.dp.toFloat()
+        val sz = min(h * 0.1f, 12.dp.toFloat())
+        text(cv, title, m, h * 0.22f, sz, pal.sub, Paint.Align.LEFT)
+        text(cv, String.format(Locale.US, "%.1f / %.0f GB", used / 1e9, total / 1e9), w - m, h * 0.22f, sz, pal.sub, Paint.Align.RIGHT)
+        p.color = pal.fg
+        Dot.fit(cv, "$pct%", RectF(m, h * 0.28f, w - m, h * 0.62f), p, true)
+        val n = 20; val step = (w - 2 * m) / n; val rad = min(step * 0.32f, h * 0.05f)
+        for (k in 0 until n) {
+            p.color = if (k < pct * n / 100) (if (pct >= 90) pal.accent else pal.fg) else pal.sub
+            cv.drawCircle(m + step * k + step / 2, h * 0.8f, rad, p)
+        }
+        postInvalidateDelayed(10000)
+    }
+}
+
 object Widgets {
-    val kinds = listOf("clock_analog" to "Analog clock", "clock_dot" to "Dot clock", "battery" to "Battery", "torch" to "Torch", "rotate" to "Auto-rotate")
+    val kinds = listOf(
+        "clock_analog" to "Analog clock", "clock_dot" to "Dot clock", "date" to "Date",
+        "battery" to "Battery", "storage" to "Storage", "ram" to "Memory", "rotate" to "Auto-rotate"
+    )
 
     fun size(k: String): Pair<Int, Int> = when (k) {
         "clock_analog" -> 2 to 2
-        "clock_dot", "battery", "torch" -> 2 to 1
+        "clock_dot", "battery", "date", "storage", "ram" -> 2 to 1
         else -> 1 to 1
     }
 
@@ -370,7 +452,8 @@ object Widgets {
         "clock_analog" -> AnalogClock(c, pal)
         "clock_dot" -> DotClock(c, pal)
         "battery" -> BatteryTile(c, pal)
-        "torch" -> TorchTile(c, pal)
-        else -> RotateTile(c, pal)
+        "storage", "ram" -> StatTile(c, pal, k)
+        "rotate" -> RotateTile(c, pal)
+        else -> DateTile(c, pal)
     }
 }
